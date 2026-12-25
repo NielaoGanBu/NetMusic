@@ -28,14 +28,6 @@ import java.util.Map;
 final class LyricGround {
     private static final int DEPTH = 9;
     /**
-     * 这句出完时人会走出这么多格，才算在走
-     */
-    private static final float MOVING = 1;
-    /**
-     * 走动时要多试几种远近，每种只看最好的这么多格，免得卡一下
-     */
-    private static final int MOVING_TRIES = 60;
-    /**
      * 平视时最近放多近；低头看时可以近一些
      */
     private static final float NEAREST = 3;
@@ -48,14 +40,6 @@ final class LyricGround {
      * 地方不够大时，字缩到几成再找
      */
     private static final float[] SHRINK = {1, 0.7f, 0.45f};
-    /**
-     * 走到头的那里放不下时，只往前算几成
-     */
-    private static final float[] LEADS = {1, 0.5f, 0.2f};
-    /**
-     * 往前算得越远，走到时也留得越远，字才不会忽大忽小
-     */
-    static final float LEAD_MORE = 0.4f;
     /**
      * 上面不够高，或者低头看的时候，离地的高度降到几成
      */
@@ -134,26 +118,19 @@ final class LyricGround {
     }
 
     /**
-     * @param lead 玩家在走动时，这句出完大约会往前走多远。那里没地方，就放近一些
+     * @param lead 玩家在走动时，这句唱到一半大约会往前走多远
      * @return 附近没有能放的地方时为空
      */
     static @Nullable Fit find(ClientLevel level, Entity viewer, Vec3 eye, Vec3 lead, Wish wish, Size size) {
         LyricGround search = new LyricGround(level, viewer, eye, wish, size);
-        boolean moving = lead.length() > MOVING;
         for (float shrink : SHRINK) {
-            for (float part : LEADS) {
-                for (float lower : LOWER) {
-                    float gap = Math.max(wish.gap * lower, TOUCHING);
-                    List<Candidate> candidates = search.candidates(lead.scale(part), gap, shrink);
-                    for (Candidate candidate : moving ? candidates.subList(0, Math.min(candidates.size(), MOVING_TRIES)) : candidates) {
-                        Fit fit = new Fit(candidate.spot, Math.max(gap, candidate.spot.plant), shrink);
-                        if (search.open(fit) && search.seen(fit) == 5) {
-                            return fit;
-                        }
+            for (float lower : LOWER) {
+                float gap = Math.max(wish.gap * lower, TOUCHING);
+                for (Candidate candidate : search.candidates(lead, gap, shrink)) {
+                    Fit fit = new Fit(candidate.spot, Math.max(gap, candidate.spot.plant), shrink);
+                    if (search.open(fit) && search.seen(fit) == 5) {
+                        return fit;
                     }
-                }
-                if (!moving) {
-                    break;
                 }
             }
         }
@@ -163,16 +140,10 @@ final class LyricGround {
     /**
      * 上一句的位置还看得见，就接着用
      *
-     * @param lead 这句出完时人会往前走多远。到时候会穿过去或者甩在后面的，就不用了
      * @return 走远了、转头看不见了、被挡住了，或者新的一句放不下时为空
      */
-    static @Nullable Fit stay(ClientLevel level, Entity viewer, Vec3 eye, Vec3 lead, Wish wish, Size size, Spot spot) {
+    static @Nullable Fit stay(ClientLevel level, Entity viewer, Vec3 eye, Wish wish, Size size, Spot spot) {
         LyricGround search = new LyricGround(level, viewer, eye, wish, size);
-        boolean moving = lead.length() > MOVING;
-        if (!moving && spot.distance > wish.distance * 1.8f) {
-            // 跑的时候放得又远又大，停下来就换个近的
-            return null;
-        }
         double away = Math.hypot(spot.base.x - eye.x, spot.base.z - eye.z);
         if (spot.grounded && away > 0.1) {
             float toward = yawTo(eye, spot.base);
@@ -189,22 +160,12 @@ final class LyricGround {
                 if (far < spot.distance * 0.4 || far > spot.distance * 2.2 + 2 || !search.inView(fit, middle)) {
                     continue;
                 }
-                if (moving && (middle.distanceTo(eye.add(lead)) < spot.distance * shrink * 0.5 || !search.ahead(fit, middle, eye.add(lead)))) {
-                    continue;
-                }
                 if (search.open(fit) && search.seen(fit) >= 3) {
                     return fit;
                 }
             }
         }
         return null;
-    }
-
-    /**
-     * 字的大小按多远来定：现在和走过去之后的中间，偏向现在，不然刚出来时太小
-     */
-    static double between(double now, double later) {
-        return Math.pow(now, 0.6) * Math.pow(later, 0.4);
     }
 
     private static float yawTo(Vec3 from, Vec3 to) {
@@ -235,14 +196,6 @@ final class LyricGround {
         return side + half * 0.4 < wish.halfViewX && Math.abs(pitchTo(middle) - wish.viewPitch) + tall * 0.6 < wish.halfViewY;
     }
 
-    /**
-     * 人走到 later 时，还在画面左右范围里
-     */
-    private boolean ahead(Fit fit, Vec3 middle, Vec3 later) {
-        double half = Math.toDegrees(Math.atan(size.halfWidth * fit.spot.distance * fit.shrink / Math.max(middle.distanceTo(later), 0.1)));
-        return Math.abs(Mth.wrapDegrees(yawTo(later, middle) - wish.viewYaw)) + half * 0.4 < wish.halfViewX;
-    }
-
     private double pitchTo(Vec3 at) {
         return Math.toDegrees(Math.atan2(eye.y - at.y, Math.hypot(at.x - eye.x, at.z - eye.z)));
     }
@@ -255,7 +208,7 @@ final class LyricGround {
         int steps = (int) (room / YAW_STEP);
         for (int i = -steps - 1; i <= steps; i++) {
             Vec3 way = Vec3.directionFromRotation(0, wish.viewYaw + (i < -steps ? aim : i * YAW_STEP));
-            for (float far = nearest; far <= wish.distance * 1.5f + 1 + lead.length() * LEAD_MORE; far += 0.7f) {
+            for (float far = nearest; far <= wish.distance * 1.5f + 1; far += 0.7f) {
                 int x = Mth.floor(eye.x + way.x * far + lead.x);
                 int z = Mth.floor(eye.z + way.z * far + lead.z);
                 long key = BlockPos.asLong(x, 0, z);
@@ -287,10 +240,7 @@ final class LyricGround {
         }
         // 走动时按走过去之后的远近来定大小
         double later = Math.hypot(base.x - eye.x - lead.x, base.z - eye.z - lead.z);
-        float distance = (float) Math.hypot(between(away, later), eye.y - column.top - gap);
-        if (later < distance * shrink * 0.5) {
-            return null;
-        }
+        float distance = (float) Math.hypot((away + later) / 2, eye.y - column.top - gap);
         Spot spot = new Spot(base, distance, yaw, 0, column.plant, true);
         Vec3 middle = middle(new Fit(spot, gap, shrink));
         double edge = wish.halfViewY - Math.toDegrees(Math.atan(size.height * shrink / 2)) - 3;
@@ -299,7 +249,7 @@ final class LyricGround {
         if (hidden > MAX_HIDDEN) {
             return null;
         }
-        double cost = Math.abs(side - aim) / 6 + Math.abs(later - wish.distance - lead.length() * LEAD_MORE) / 2 + hidden * 0.5 + off / 40 + (column.fluid ? 1 : 0);
+        double cost = Math.abs(side - aim) / 6 + Math.abs(later - wish.distance) / 2 + hidden * 0.5 + off / 40 + (column.fluid ? 1 : 0);
         // 下面一片平整的更好看，不平也能用
         double radians = Math.toRadians(yaw);
         double half = size.halfWidth * distance * shrink;
@@ -393,14 +343,6 @@ final class LyricGround {
             return eye.distanceTo(to);
         }
         return clip(level, viewer, from, to).getLocation().distanceTo(eye);
-    }
-
-    /**
-     * @return 离地 gap 格的字挪到这里时，底边该在多高。没有地面时是 NaN
-     */
-    static double bottom(ClientLevel level, Entity viewer, Vec3 eye, Vec3 at, float gap) {
-        Column column = new LyricGround(level, viewer, eye, null, null).scan(Mth.floor(at.x), Mth.floor(at.z));
-        return column.top + Math.max(gap, column.plant);
     }
 
     private Column column(int x, int z) {

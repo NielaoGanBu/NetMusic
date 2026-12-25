@@ -109,30 +109,33 @@ public final class FloatingLyrics {
      */
     private static final float THICK = 3;
     /**
-     * 按这句唱完时人会走到哪来选地方，免得字还没出完人就穿过去了。最多往前算这么多格
+     * 走动时往前多看一秒，免得字刚出来人就走过去了
      */
-    private static final float MAX_LEAD = 26;
+    private static final float MAX_LEAD = 8;
     /**
-     * 最后一个字出来以后，再留这么久看一眼；一句至少留 MIN_READ_MS
+     * 用鞘翅飞时，歌词钉在前面的一个点上不动。唱完再过这么久，人正好从字里穿过去
      */
-    private static final int READ_MS = 900;
-    private static final int MIN_READ_MS = 1800;
+    private static final int PASS_MS = 1000;
     /**
-     * 快到这个速度（格/秒），定在哪都会一下飞过去，歌词改成在前面带着飞。慢到 RUSH_END 才算停
+     * 没有逐字时间的歌词不知道什么时候唱完，最多当它唱这么久
      */
-    private static final float RUSH = 11;
-    private static final float RUSH_END = 8;
+    private static final int MAX_SING_MS = 6000;
+    /**
+     * 比这快（格/秒）才算飞起来了
+     */
     private static final float GLIDING = 5;
     /**
-     * 带着飞时离眼睛多远，从远到近慢慢靠过来（占原定距离的比例）
+     * 飞的时候一行最多多宽。太宽的话，要缩得很小，唱到最后几个字时才不会伸到画面外
      */
-    private static final float RIDE_FAR = 1.35f;
-    private static final float RIDE_NEAR = 0.85f;
+    private static final int FLIGHT_WIDTH = 80;
     /**
-     * 带着飞时，离开视线中间这么多度就跟过来
+     * 刚出来时，看起来是平时的几成大
      */
-    private static final float RIDE_YAW = 9;
-    private static final float RIDE_PITCH = 6;
+    private static final float FLIGHT_SIZE = 0.6f;
+    /**
+     * 照直飞会撞山时，再试试往上抬这么多度
+     */
+    private static final float[] CLIMBS = {0, -12, -24, -36};
 
     private static final List<Floating> SHOWN = new ArrayList<>();
     private static int session;
@@ -144,10 +147,11 @@ public final class FloatingLyrics {
      * 玩家每秒走多远，抹平过的
      */
     private static Vec3 velocity = Vec3.ZERO;
+    private static final FlightPath FLIGHT = new FlightPath();
     /**
-     * 正在用鞘翅飞，或者骑马、坐船这样跑得很快
+     * 正在用鞘翅飞
      */
-    private static boolean rushing;
+    private static boolean flying;
     /**
      * 歌现在放到哪（毫秒）
      */
@@ -237,27 +241,15 @@ public final class FloatingLyrics {
          * 附近的地面，算光和倒影用
          */
         @Nullable LyricFloor floor;
-        @Nullable Vec3 floorAt;
         final float[] lights;
         /**
-         * 到这个时间（歌的进度）字就都出完、也看清了，在这之前不能让人穿过去
+         * 飞的时候出来的：选好一个点就钉死，不跟人也不跟视线
          */
-        final long doneMs;
+        boolean flight;
         /**
-         * 底边离地多高。悬在半空时是 NaN
+         * 这句什么时候唱完（歌的进度）
          */
-        float lift = Float.NaN;
-        /**
-         * 人跑得比预计的快，正以每秒几格往前让
-         */
-        float slide;
-        /**
-         * 正带着飞：在人的哪个方向、多远。这时位置每帧按人算
-         */
-        boolean riding;
-        float rideYaw;
-        float ridePitch;
-        float gap;
+        final long sungMs;
 
         Floating(LyricTimeline.Line line, long leaveMs, int seed, LyricEffect effect, Camera camera) {
             Random random = LyricEffect.random(seed);
@@ -265,6 +257,7 @@ public final class FloatingLyrics {
             this.leaveMs = leaveMs;
             this.seed = seed;
             this.ground = GeneralConfig.LYRIC_GROUND.get();
+            this.flight = flying;
             float scatter = GeneralConfig.LYRIC_SCATTER.get() / 100f;
             float side = (random.nextFloat() - 0.5f) * scatter;
             float height = (random.nextFloat() - 0.5f) * scatter;
@@ -279,6 +272,10 @@ public final class FloatingLyrics {
             int maxWidth = Math.max(60, (int) (MAX_WIDTH * setting / NORMAL_DISTANCE / size));
             if (ground) {
                 maxWidth = Math.min(maxWidth, GROUND_WIDTH);
+            }
+
+            if (flight) {
+                maxWidth = Math.min(maxWidth, FLIGHT_WIDTH);
             }
 
             List<Glyph> plain = new ArrayList<>();
@@ -299,21 +296,23 @@ public final class FloatingLyrics {
             this.bottom = translation.isEmpty() ? -top - GROUND_GAP : translationTop + (rows * LINE_HEIGHT - GROUND_GAP) * TRANSLATION_SCALE;
             this.height = bottom - top;
             this.lights = new float[glyphs.size()];
-            int last = line.startMs();
-            for (Glyph glyph : glyphs) {
-                last = Math.max(last, glyph.atMs());
-            }
-            for (Glyph glyph : translation) {
-                last = Math.max(last, glyph.atMs());
-            }
-            this.doneMs = Math.min(Math.max(last + READ_MS, line.startMs() + MIN_READ_MS), leaveMs);
             float half = Math.max(halfWidth(glyphs) * (effect == LyricEffect.SPACE ? SPACE_GAP : 1), halfWidth(translation) * TRANSLATION_SCALE);
             this.halfAngle = (float) Math.toDegrees(Math.atan(half * scalePerBlock));
 
+            this.sungMs = sungAt(line);
+            if (flight) {
+                this.at = camera.position();
+                // 正在转弯，先等等，看清楚往哪飞再选
+                this.hidden = VIEW.speed() > TURNING;
+                if (!hidden) {
+                    launch(this, camera);
+                }
+                return;
+            }
             if (ground) {
                 this.at = camera.position();
                 // 正在转头，原来的地方又看不见了，就先等等，停下来再选
-                this.hidden = !rushing && VIEW.speed() > TURNING && !stay(this, camera);
+                this.hidden = VIEW.speed() > TURNING && !stay(this, camera);
                 if (!hidden && floor == null) {
                     settle(this, camera);
                 }
@@ -357,7 +356,7 @@ public final class FloatingLyrics {
         if (anchor == null || minecraft.level == null || minecraft.player == null || anchorLevel != minecraft.level || anchorKey != anchorKey()) {
             return false;
         }
-        LyricGround.Fit fit = LyricGround.stay(minecraft.level, minecraft.player, camera.position(), lead(floating), wish(floating), size(floating), anchor);
+        LyricGround.Fit fit = LyricGround.stay(minecraft.level, minecraft.player, camera.position(), wish(floating), size(floating), anchor);
         if (fit == null) {
             return false;
         }
@@ -366,45 +365,26 @@ public final class FloatingLyrics {
     }
 
     /**
-     * @return 照现在的速度，这句出完时人会往前走多远
-     */
-    private static Vec3 lead(Floating floating) {
-        Vec3 lead = new Vec3(velocity.x, 0, velocity.z).scale(Math.max(floating.doneMs - clock, 0) / 1000.0);
-        return lead.length() > MAX_LEAD ? lead.normalize().scale(MAX_LEAD) : lead;
-    }
-
-    /**
      * 给一句歌词选好地方放下，之后就不再动它
      */
     private static void settle(Floating floating, Camera camera) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) {
+        if (minecraft.level == null || minecraft.player == null || stay(floating, camera)) {
             return;
+        }
+        Vec3 lead = new Vec3(velocity.x, 0, velocity.z);
+        if (lead.length() > MAX_LEAD) {
+            lead = lead.normalize().scale(MAX_LEAD);
         }
         LyricGround.Wish wish = wish(floating);
-        if (rushing) {
-            floating.distance = wish.distance();
-            aimRide(floating);
-            floating.gap = floating.distance * RIDE_FAR;
-            floating.shrink = open(floating, camera, 0);
-            ride(floating, camera, 0);
-            return;
-        }
-        if (stay(floating, camera)) {
-            return;
-        }
-        Vec3 lead = lead(floating);
         LyricGround.Fit fit = LyricGround.find(minecraft.level, minecraft.player, camera.position(), lead, wish, size(floating));
         if (fit == null) {
             // 在天上，或者抬头看不到地：就定在眼前的半空，同样不跟人走
             float yaw = wish.aim();
             float pitch = Math.clamp(VIEW.pitch() + MIDDLE_PITCH, -85, 85);
-            Vec3 way = Vec3.directionFromRotation(pitch, yaw);
-            float ahead = (float) Math.max(lead.dot(way), 0);
-            float wanted = wish.distance() + ahead * (1 + LyricGround.LEAD_MORE);
-            float away = Math.clamp((float) LyricGround.reach(minecraft.level, minecraft.player, camera.position(), camera.position().add(way.scale(wanted + 1))) - 1, MIN_DISTANCE, wanted);
-            float distance = (float) LyricGround.between(away, Math.max(away - ahead, away * 0.4f));
-            Vec3 middle = camera.position().add(way.scale(away));
+            Vec3 end = camera.position().add(Vec3.directionFromRotation(pitch, yaw).scale(wish.distance() + 1));
+            float distance = Math.clamp((float) LyricGround.reach(minecraft.level, minecraft.player, camera.position(), end) - 1, MIN_DISTANCE, wish.distance());
+            Vec3 middle = camera.position().add(Vec3.directionFromRotation(pitch, yaw).scale(distance));
             float half = size(floating).halfWidth() * distance;
             float shrink = Math.clamp(Math.min(beside(middle, yaw - 90, half), beside(middle, yaw + 90, half)), 0.4f, 1);
             Vec3 bottom = middle.subtract(LyricGround.up(yaw, pitch).scale(size(floating).height() * distance * shrink / 2));
@@ -422,18 +402,7 @@ public final class FloatingLyrics {
         floating.shrink = fit.shrink();
         floating.faceYaw = fit.spot().yaw();
         floating.facePitch = fit.spot().lean();
-        floating.lift = fit.spot().grounded() ? fit.gap() : Float.NaN;
-        light(floating);
-    }
 
-    /**
-     * 算好字照在附近地面上的光
-     */
-    private static void light(Floating floating) {
-        ClientLevel level = Minecraft.getInstance().level;
-        if (level == null) {
-            return;
-        }
         Matrix4f frame = new Matrix4f();
         stand(floating, frame);
         List<Vec3> lights = new ArrayList<>();
@@ -442,144 +411,73 @@ public final class FloatingLyrics {
             lights.add(floating.at.add(at.x, at.y, at.z));
         }
         float half = size(floating).halfWidth() * floating.distance * floating.shrink;
-        floating.floorAt = floating.at;
-        floating.floor = new LyricFloor(level, floating.at, Vec3.directionFromRotation(0, floating.faceYaw + 180), half, lights);
+        floating.floor = new LyricFloor(anchorLevel, floating.at, Vec3.directionFromRotation(0, floating.faceYaw + 180), half, lights,
+                floating.scalePerBlock * floating.distance * floating.shrink * LINE_HEIGHT);
     }
 
     /**
-     * 定在原地的歌词每帧看一眼：飞得快就在前面带着飞；跑得比预计快，还没出完就往前让一让
+     * 飞的时候选一个点钉住：照现在的飞法，唱完再过 PASS_MS，人正好飞到那里。之后不再动它
      */
-    private static void keepAhead(Floating floating, Camera camera, float seconds) {
-        if (floating.hidden || seconds <= 0) {
-            return;
-        }
-        if (rushing) {
-            if (!floating.riding) {
-                board(floating, camera);
-            }
-            ride(floating, camera, seconds);
-        } else if (floating.riding) {
-            // 慢下来了，就停在现在的地方
-            floating.riding = false;
-            floating.slide = 0;
-        } else {
-            slide(floating, camera, seconds);
-        }
-    }
-
-    private static void aimRide(Floating floating) {
-        floating.riding = true;
-        floating.rideYaw = VIEW.yaw() + aim(floating);
-        floating.ridePitch = Math.clamp(VIEW.pitch() + MIDDLE_PITCH, -85, 85);
-        floating.yawSpeed = floating.pitchSpeed = 0;
-        floating.floor = null;
-        anchor = null;
-    }
-
-    private static Vec3 halfUp(Floating floating) {
-        return LyricGround.up(floating.faceYaw, floating.facePitch).scale(size(floating).height() * floating.distance * floating.shrink / 2);
-    }
-
-    /**
-     * 唱到一半飞起来了：看得见的从现在的位置接着走，看不见的直接挪到眼前
-     */
-    private static void board(Floating floating, Camera camera) {
-        Vec3 offset = floating.at.add(halfUp(floating)).subtract(camera.position());
-        aimRide(floating);
-        double away = offset.length();
-        if (away > MIN_DISTANCE && offset.dot(Vec3.directionFromRotation(floating.ridePitch, floating.rideYaw)) > away * 0.7) {
-            floating.rideYaw = (float) Math.toDegrees(Math.atan2(-offset.x, offset.z));
-            floating.ridePitch = (float) -Math.toDegrees(Math.asin(Math.clamp(offset.y / away, -1, 1)));
-            floating.gap = (float) away / floating.shrink;
-        } else {
-            floating.gap = floating.distance * RIDE_FAR;
-        }
-    }
-
-    /**
-     * @return 前面有山或墙时，要拉近到几成才不会埋进去。飞得快，多看一点
-     */
-    private static float open(Floating floating, Camera camera, double approach) {
+    private static void launch(Floating floating, Camera camera) {
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) {
-            return 1;
-        }
-        double margin = 1 + Math.max(approach, 0) * 0.15;
-        Vec3 end = camera.position().add(Vec3.directionFromRotation(floating.ridePitch, floating.rideYaw).scale(floating.gap + margin));
-        double room = LyricGround.reach(minecraft.level, minecraft.player, camera.position(), end) - margin;
-        return Math.clamp((float) room, MIN_DISTANCE, Math.max(floating.gap, MIN_DISTANCE)) / floating.gap;
-    }
-
-    /**
-     * 带着飞：人飞多快它就飞多快，只慢慢靠近一点，到这句收走时也不会撞上
-     */
-    private static void ride(Floating floating, Camera camera, float seconds) {
-        double approach = velocity.dot(Vec3.directionFromRotation(floating.ridePitch, floating.rideYaw));
-        float near = floating.distance * RIDE_NEAR;
-        float far = floating.distance * RIDE_FAR;
-        float left = Math.max((floating.leaveMs + leaveMs() - clock) / 1000f, 0.3f);
-        floating.gap -= Math.clamp((float) approach, 0, Math.max(floating.gap - near, 0) / left) * seconds;
-        floating.gap += (Math.clamp(floating.gap, near, far) - floating.gap) * (1 - (float) Math.exp(-4 * seconds));
-
-        float yawOff = Mth.wrapDegrees(VIEW.yaw() + aim(floating) - floating.rideYaw);
-        float pitchOff = Math.clamp(VIEW.pitch() + MIDDLE_PITCH, -85, 85) - floating.ridePitch;
-        float yawGap = yawOff - Math.clamp(yawOff, -RIDE_YAW, RIDE_YAW);
-        float pitchGap = pitchOff - Math.clamp(pitchOff, -RIDE_PITCH, RIDE_PITCH);
-        floating.rideYaw += smoothStep(yawGap, floating.yawSpeed, 0.1f, seconds);
-        floating.ridePitch = Math.clamp(floating.ridePitch + smoothStep(pitchGap, floating.pitchSpeed, 0.1f, seconds), -85, 85);
-        floating.yawSpeed = smoothSpeed(yawGap, floating.yawSpeed, 0.1f, seconds);
-        floating.pitchSpeed = smoothSpeed(pitchGap, floating.pitchSpeed, 0.1f, seconds);
-
-        // 拉近时字跟着缩小，看起来一样大。躲开山要快，放回去可以慢
-        float open = open(floating, camera, approach);
-        floating.shrink += (open - floating.shrink) * (1 - (float) Math.exp((open < floating.shrink ? -14 : -3) * seconds));
-        floating.faceYaw = floating.rideYaw;
-        floating.facePitch = floating.ridePitch;
-        floating.at = camera.position().add(Vec3.directionFromRotation(floating.ridePitch, floating.rideYaw).scale(floating.gap * floating.shrink)).subtract(halfUp(floating));
-    }
-
-    /**
-     * 照这个速度，字没出完人就要走到跟前了，就顺着人走的方向往前让。来得及的话一动不动
-     */
-    private static void slide(Floating floating, Camera camera, float seconds) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) {
+        if (minecraft.level == null || !(minecraft.getCameraEntity() instanceof LivingEntity viewer)) {
             return;
         }
-        Vec3 offset = new Vec3(floating.at.x - camera.position().x, 0, floating.at.z - camera.position().z);
-        Vec3 pace = new Vec3(velocity.x, 0, velocity.z);
-        float left = (floating.doneMs - clock) / 1000f;
-        double wanted = 0;
-        if (left > 0 && offset.length() > 0.1 && pace.length() > 1) {
-            double toward = pace.normalize().dot(offset.normalize());
-            double stop = Math.max(floating.distance * floating.shrink * 0.5, 2);
-            // 从旁边路过的不用让
-            if (toward > 0.5) {
-                double fine = Math.max(offset.length() - stop, 0) / left;
-                wanted = Math.max(pace.length() - fine / toward, 0);
-            }
-        }
-        floating.slide += (float) (wanted - floating.slide) * (1 - (float) Math.exp(-10 * seconds));
-        if (floating.slide < 0.05f || pace.length() < 0.1) {
-            return;
-        }
-        Vec3 way = pace.normalize();
-        Vec3 next = floating.at.add(way.scale(floating.slide * seconds));
-        if (LyricGround.inside(minecraft.level, minecraft.player, next.add(halfUp(floating)).add(way.scale(0.3)))) {
-            // 前面是墙，人也过不去
-            floating.slide = 0;
-            return;
-        }
-        if (!Float.isNaN(floating.lift)) {
-            double bottom = LyricGround.bottom(minecraft.level, minecraft.player, camera.position(), next, floating.lift);
-            if (!Double.isNaN(bottom)) {
-                next = next.add(0, (bottom - next.y) * (1 - Math.exp(-7 * seconds)), 0);
-            }
-        }
-        floating.at = next;
         anchor = null;
-        if (floating.floorAt == null || floating.floorAt.distanceTo(next) > 0.5) {
-            light(floating);
+        Vec3 eye = camera.position();
+        // 推迟出来的，字也晚一点才出完
+        long sung = Math.max(floating.sungMs, clock + (floating.hidden ? (long) floating.glyphs.size() * CATCH_UP_MS : 0));
+        int singing = (int) (sung - clock) / 50;
+        int ticks = singing + PASS_MS / 50;
+        Vec3 motion = viewer == minecraft.player ? viewer.getDeltaMovement() : velocity.scale(0.05);
+        List<Vec3> path = List.of(eye);
+        int reach = -1;
+        for (float climb : CLIMBS) {
+            List<Vec3> each = FLIGHT.ahead(eye, motion, VIEW.yaw(), Math.max(VIEW.pitch() + climb, -85), viewer.getGravity(), ticks);
+            int clear = FlightPath.clear(minecraft.level, viewer, each);
+            if (clear > reach) {
+                path = each;
+                reach = clear;
+            }
+            if (clear == ticks) {
+                break;
+            }
+        }
+        if (reach < ticks) {
+            // 怎么飞都会撞上，就放在撞上之前
+            Vec3 wall = path.get(reach);
+            while (reach > 1 && path.get(reach).distanceTo(wall) < 4) {
+                reach--;
+            }
+        }
+        // 路是弯的，中间可能隔着山头，往回退到看得见的地方
+        while (reach > 1 && FlightPath.hits(minecraft.level, viewer, eye, path.get(reach))) {
+            reach -= Math.max(reach / 10, 1);
+        }
+        Vec3 middle = path.get(reach);
+        Vec3 offset = middle.subtract(eye);
+        float away = (float) offset.length();
+        if (away < MIN_DISTANCE) {
+            offset = Vec3.directionFromRotation(VIEW.pitch(), VIEW.yaw()).scale(MIN_DISTANCE);
+            middle = eye.add(offset);
+            away = MIN_DISTANCE;
+        }
+        floating.faceYaw = (float) Math.toDegrees(Math.atan2(-offset.x, offset.z));
+        floating.facePitch = (float) -Math.toDegrees(Math.asin(Math.clamp(offset.y / away, -1, 1)));
+        // 大小定了就不变，越飞越近越大。唱到最后一个字时，整句还要在画面里
+        float left = reach > singing ? (float) path.get(singing).distanceTo(middle) : away * 0.4f;
+        double widest = left * Math.tan(Math.toRadians(halfView() * 0.85)) / Math.tan(Math.toRadians(floating.halfAngle));
+        floating.distance = (float) Math.min(away * FLIGHT_SIZE, widest);
+        floating.shrink = 1;
+        floating.at = middle;
+        if (floating.ground) {
+            float half = size(floating).halfWidth() * floating.distance;
+            floating.shrink = Math.clamp(Math.min(beside(middle, floating.faceYaw - 90, half), beside(middle, floating.faceYaw + 90, half)), 0.4f, 1);
+            Vec3 up = LyricGround.up(floating.faceYaw, floating.facePitch).scale(size(floating).height() * floating.distance * floating.shrink / 2);
+            // 飞得低时往上抬一点，下半截不埋进地里，人还是从字里穿过去
+            HitResult below = minecraft.level.clip(new ClipContext(middle, middle.subtract(up), ClipContext.Block.VISUAL, ClipContext.Fluid.ANY, viewer));
+            double buried = below.getType() == HitResult.Type.MISS ? 0 : below.getLocation().distanceTo(middle.subtract(up));
+            floating.at = middle.subtract(up).add(0, Math.min(buried, up.length() * 0.8), 0);
         }
     }
 
@@ -690,8 +588,11 @@ public final class FloatingLyrics {
             Vec3 pace = moved.length() > 8 && moved.length() / passed > 100 ? Vec3.ZERO : moved.scale(1 / passed);
             velocity = velocity.lerp(pace, 1 - Math.exp(-6 * seconds));
         }
-        boolean gliding = Minecraft.getInstance().getCameraEntity() instanceof LivingEntity entity && entity.isFallFlying();
-        rushing = velocity.length() > (gliding ? GLIDING : rushing ? RUSH_END : RUSH);
+        flying = false;
+        if (Minecraft.getInstance().getCameraEntity() instanceof LivingEntity viewer) {
+            FLIGHT.update(viewer);
+            flying = viewer.isFallFlying() && velocity.length() > GLIDING;
+        }
 
         SyncedMusicPlayer.Track track = SyncedMusicPlayer.forLyrics();
         boolean preview = LyricPreview.active();
@@ -701,6 +602,7 @@ public final class FloatingLyrics {
         }
         long elapsed = preview ? LyricPreview.elapsedMs() : track.elapsedMs();
         clock = elapsed;
+        flying = flying && !preview && (GeneralConfig.LYRIC_GROUND.get() || !GeneralConfig.LYRIC_PIN.get());
         update(preview ? LyricPreview.session() : track.session(), preview ? LyricPreview.LYRIC : track.lyric(), elapsed, camera);
 
         glow += (glowFor(camera) - glow) * (1 - (float) Math.exp(-1.5f * seconds));
@@ -731,9 +633,22 @@ public final class FloatingLyrics {
      * 唱完了就提前一点收，给下一句腾地方；还没唱完就等到下一句开始
      */
     private static long leaveAt(LyricTimeline.Line line, int next) {
+        if (flying) {
+            // 留到人穿过去，或者下一句出来
+            return Math.min(next, sungAt(line) + PASS_MS + LINGER_MS);
+        }
         List<LyricTimeline.Word> words = line.words();
         int sung = words.isEmpty() ? line.startMs() : words.getLast().startMs() + 450;
         return Math.min(Math.max(Math.min(sung, next), (long) next - leaveMs()), (long) line.endMs() + LINGER_MS);
+    }
+
+    private static long sungAt(LyricTimeline.Line line) {
+        if (line.words().isEmpty()) {
+            return line.endMs();
+        }
+        long shown = line.words().getLast().endMs();
+        // 没有逐字时间，就当下一句开始时正好穿过去
+        return line.timed() ? shown : Math.max(shown, Math.min(line.endMs(), line.startMs() + MAX_SING_MS) - PASS_MS);
     }
 
     /**
@@ -779,8 +694,16 @@ public final class FloatingLyrics {
     }
 
     private static void reveal(Floating floating, long elapsed, Camera camera) {
+        if (floating.flight) {
+            if (floating.hidden && (VIEW.speed() < TURNING || System.nanoTime() - floating.bornNanos > GROUND_HOLD_MS * 1_000_000L)) {
+                launch(floating, camera);
+                floating.hidden = false;
+                floating.revealMs = elapsed;
+            }
+            return;
+        }
         if (floating.ground) {
-            if (floating.hidden && (rushing || VIEW.speed() < TURNING || System.nanoTime() - floating.bornNanos > GROUND_HOLD_MS * 1_000_000L)) {
+            if (floating.hidden && (VIEW.speed() < TURNING || System.nanoTime() - floating.bornNanos > GROUND_HOLD_MS * 1_000_000L)) {
                 settle(floating, camera);
                 floating.hidden = false;
                 floating.revealMs = elapsed;
@@ -818,11 +741,12 @@ public final class FloatingLyrics {
     }
 
     private static void follow(Floating floating, Camera camera, Vec3 moved, float seconds) {
-        if (floating.ground) {
-            keepAhead(floating, camera, seconds);
+        // 唱到一半起飞，这一句就留在原处
+        floating.flight |= flying;
+        if (floating.ground || floating.flight) {
             return;
         }
-        // 走路时歌词留在原地，看得出是立体的；骑马、飞行时跟着一起走，不然会被甩在后面
+        // 走路时歌词留在原地，看得出是立体的；骑马、坐船时跟着一起走，不然会被甩在后面
         double pace = seconds > 0 ? moved.length() / seconds : 0;
         double carry = moved.length() > 8 ? 1 : Math.clamp((pace - 6) / 6, 0, 1);
         floating.at = floating.at.add(moved.scale(carry));

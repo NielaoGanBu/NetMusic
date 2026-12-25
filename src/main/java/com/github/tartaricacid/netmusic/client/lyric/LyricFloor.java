@@ -31,9 +31,13 @@ final class LyricFloor {
     private static final int BELOW = 6;
     private static final int MAX_RADIUS = 9;
     /**
-     * 字离地这么多格时，粗糙地面上的倒影只剩三分之一
+     * 字离得高时，粗糙地面上的倒影每过这么多格只剩三分之一；离得低时有上限，不会越低越亮
      */
     private static final float FADE = 1.1f;
+    /**
+     * 地面最多被照亮到几成，很多字挤在一起也不会更亮
+     */
+    private static final float BRIGHTEST = 0.3f;
 
     /**
      * @param gloss 有多光滑，0 是泥土，1 是水面
@@ -56,8 +60,9 @@ final class LyricFloor {
     /**
      * @param at     字的底边中点
      * @param lights 每个字在世界里的位置
+     * @param size   一个字有多大（格）
      */
-    LyricFloor(ClientLevel level, Vec3 at, Vec3 toward, float half, List<Vec3> lights) {
+    LyricFloor(ClientLevel level, Vec3 at, Vec3 toward, float half, List<Vec3> lights, float size) {
         origin = BlockPos.containing(at);
         glyphs = lights.size();
         int radius = Math.min(Mth.ceil(half) + 3, MAX_RADIUS);
@@ -79,12 +84,16 @@ final class LyricFloor {
                 double x = origin.getX() + tile.x + (i % POINTS) / (double) CELLS;
                 double z = origin.getZ() + tile.z + (i / POINTS) / (double) CELLS;
                 double y = origin.getY() + tile.top;
+                double outward = Math.hypot(x - at.x - toward.x * 2, z - at.z - toward.z * 2) / radius;
+                // 只算到这么远，到边上要淡没，不然地上有一条线
+                double edge = Mth.square(Math.max(1 - outward * outward, 0));
                 for (Vec3 light : lights) {
                     double up = light.y - y;
                     if (up > 0) {
                         up += 0.1;
-                        double squared = (light.x - x) * (light.x - x) + (light.z - z) * (light.z - z) + up * up + 0.08;
-                        weights[next] = (float) (up / (squared * Math.sqrt(squared)));
+                        // 字是一片光，不是一个点：离地比字的大小还近时，不会越近越亮
+                        double squared = (light.x - x) * (light.x - x) + (light.z - z) * (light.z - z) + up * up + size * size;
+                        weights[next] = (float) (edge * up / (squared * Math.sqrt(squared)));
                     }
                     next++;
                 }
@@ -187,7 +196,7 @@ final class LyricFloor {
 
     private static int lit(float light, int color, int tint) {
         float shown = color / 255f * (0.4f + 0.6f * tint / 255f);
-        return (int) (255 * (1 - (float) Math.exp(-light * shown)));
+        return (int) (255 * BRIGHTEST * (1 - (float) Math.exp(-light * shown / BRIGHTEST)));
     }
 
     /**
@@ -217,7 +226,9 @@ final class LyricFloor {
                 continue;
             }
             // 粗糙的地面只反光；光滑的地面连字本身也照得出来，白天也看得见
-            float fade = Mth.lerp(tile.gloss, 0.42f * (float) Math.exp(-high / FADE) * strength, 0.9f * Math.max(strength, 0.5f));
+            // 地面本来就很白时，倒影再亮就晃眼了
+            float pale = ((tile.tint >> 16 & 255) + (tile.tint >> 8 & 255) + (tile.tint & 255)) / 765f;
+            float fade = Mth.lerp(tile.gloss, Math.min(0.2f * (float) Math.exp(-high / FADE), 0.05f) * strength, 0.65f * Math.max(strength, 0.5f) * (1 - 0.5f * pale));
             int alpha = (int) (Math.min(fade, 1) * (color >>> 24));
             if (alpha < 3) {
                 continue;

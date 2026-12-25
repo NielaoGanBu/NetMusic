@@ -22,7 +22,7 @@ public class ClientScript implements ClientModInitializer {
         var mc = Minecraft.getInstance();
         long now = System.nanoTime();
         if (turnStart == 0) {
-            var tr = com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.nearby();
+            var tr = com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.forLyrics();
             if (tr == null) return;
             var lines = tr.lyric().lines(); long e = tr.elapsedMs(); int i = tr.lyric().indexAt(e) + 1;
             if (i >= lines.size()) return;
@@ -75,7 +75,7 @@ public class ClientScript implements ClientModInitializer {
         if (csv == null) return;
         try {
             var shown = (java.util.List<?>) field(null, com.github.tartaricacid.netmusic.client.lyric.FloatingLyrics.class, "SHOWN");
-            var tr = com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.nearby();
+            var tr = com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.forLyrics();
             if (shown.isEmpty() || tr == null) return;
             Object o = shown.getLast(); var c = o.getClass();
             var glyphs = (java.util.List<?>) field(o, c, "glyphs"); int last = 0;
@@ -86,8 +86,14 @@ public class ClientScript implements ClientModInitializer {
             double side = net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(-off.x, off.z)) - cam.yRot());
             double half = Math.tan(Math.toRadians((Float) field(o, c, "halfAngle"))) * scale / (Float) field(o, c, "scalePerBlock");
             var v = mc.player.getDeltaMovement();
-            csv.printf("%d,%x,%d,%d,%.2f,%.1f,%.1f,%.2f,%.2f,%s,%.3f,%.3f,%.3f,%.1f,%d%n", (now - csvStart) / 1000, System.identityHashCode(o), tr.elapsedMs(), last, off.length(), side,
-                    Math.toDegrees(Math.atan2(half, Math.max(off.length(), 0.01))), scale * 900 / off.length(), v.length() * 20, field(o, c, "hidden"), at.x, at.y, at.z, cam.xRot(), mc.getFps());
+            // 离字面还有多远（负数是已经穿过去），穿过去时离字的正中偏了多少，和半句宽比一比
+            boolean ground = (Boolean) field(o, c, "ground"); float faceYaw = (Float) field(o, c, "faceYaw"), facePitch = (Float) field(o, c, "facePitch");
+            var normal = net.minecraft.world.phys.Vec3.directionFromRotation(facePitch, faceYaw);
+            var mid = ground ? off.subtract(net.minecraft.world.phys.Vec3.directionFromRotation(facePitch + 90, faceYaw).scale((Float) field(o, c, "height") * scale / 2)) : off;
+            double plane = mid.dot(normal);
+            csv.printf("%d,%x,%d,%d,%.2f,%.1f,%.1f,%.2f,%.2f,%s,%.3f,%.3f,%.3f,%.1f,%d,%.2f,%.2f,%.2f,%d,%s%n", (now - csvStart) / 1000, System.identityHashCode(o), tr.elapsedMs(), last, off.length(), side,
+                    Math.toDegrees(Math.atan2(half, Math.max(off.length(), 0.01))), scale * 900 / off.length(), v.length() * 20, field(o, c, "hidden"), at.x, at.y, at.z, cam.xRot(), mc.getFps(),
+                    plane, mid.subtract(normal.scale(plane)).length(), half, field(o, c, "sungMs"), field(o, c, "flight"));
         } catch (ReflectiveOperationException e) { log("CSV failed " + e); csv = null; }
     }
     static double[] fly;
@@ -205,8 +211,8 @@ public class ClientScript implements ClientModInitializer {
             }
             case "look" -> { String[] p = a[1].split(" "); mc.player.setYRot(Float.parseFloat(p[0])); mc.player.setXRot(Float.parseFloat(p[1])); }
             case "song" -> { try {
-                com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.start(new com.github.tartaricacid.netmusic.network.message.MusicStartMessage(mc.player.blockPosition(), (int) (System.nanoTime() >> 20) & 0xFFFFFF,
-                        "http://127.0.0.1:8399/silence.mp3", "test", 600000, 0, Files.readString(Path.of(a[1])), "", new com.github.tartaricacid.netmusic.network.message.MusicStartMessage.Range(64, 512)));
+                com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.start(new com.github.tartaricacid.netmusic.network.message.MusicStartMessage(new net.minecraft.core.BlockPos(0, 230, 0), (int) (System.nanoTime() >> 20) & 0xFFFFFF,
+                        "http://127.0.0.1:8399/silence.mp3", "test", 600000, 0, Files.readString(Path.of(a[1])), "", new com.github.tartaricacid.netmusic.network.message.MusicStartMessage.Range(64, 0)));
             } catch (java.io.IOException e) { log("song failed " + e); } }
             // 说明里的截图用：demo x y z 从第几毫秒开始。歌词在 demo.json，封面在 cover.png，都是自己编的
             case "demo" -> { String[] p = a[1].split(" "); demo(new net.minecraft.core.BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])), Integer.parseInt(p[3])); }

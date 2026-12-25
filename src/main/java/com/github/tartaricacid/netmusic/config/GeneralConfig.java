@@ -59,7 +59,7 @@ public class GeneralConfig {
     public static final ConfigValue<Integer> LYRIC_SCATTER = integer("LyricScatter", 50, 0, 100, "悬浮歌词：每句的位置随机错开多少（%），0 固定在一个地方");
     public static final ConfigValue<Boolean> LYRIC_PIN = bool("LyricPin", false, "悬浮歌词：跟着视角走，不停在世界里");
     public static final ConfigValue<Boolean> LYRIC_GROUND = bool("LyricGround", false, "悬浮歌词：定在附近地面的上方，不跟人动，看不见了才换地方");
-    public static final ConfigValue<Integer> LYRIC_HEIGHT = integer("LyricHeight", 11, 0, 50, "定在原地的歌词：离地多高（十分之一格），0 贴着地");
+    public static final ConfigValue<Integer> LYRIC_HEIGHT = integer("LyricGroundHeight", 20, 0, 50, "定在原地的歌词：离地多高（十分之一格），0 贴着地");
     public static final ConfigValue<Integer> LYRIC_THICK = integer("LyricThick", 100, 20, 300, "定在原地的歌词：字有多厚（%）");
     public static final ConfigValue<Integer> LYRIC_SIZE = integer("LyricSize", 100, 30, 300, "悬浮歌词：字的大小（%）");
     public static final ConfigValue<Integer> LYRIC_DISTANCE = integer("LyricDistance", 10, 5, 20, "悬浮歌词：离眼睛多远（格）");
@@ -79,6 +79,10 @@ public class GeneralConfig {
                 // 旧版只有弹出的开关
                 if (!json.has("LyricEffect") && json.has("LyricPop") && !json.get("LyricPop").getAsBoolean()) {
                     LYRIC_EFFECT.set("fade");
+                }
+                // 以前叫 LyricHeight，默认 11，太矮了。自己调过的才留着
+                if (json.has("LyricHeight") && json.get("LyricHeight").getAsInt() != 11) {
+                    LYRIC_HEIGHT.set(json.get("LyricHeight").getAsInt());
                 }
                 for (ConfigValue<?> value : VALUES) {
                     JsonElement element = json.get(value.key);

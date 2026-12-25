@@ -7,3 +7,4 @@ accessible field net/minecraft/client/renderer/rendertype/RenderType state Lnet/
 accessible field net/minecraft/client/renderer/rendertype/RenderType name Ljava/lang/String; # name
 accessible field net/minecraft/client/renderer/rendertype/RenderSetup textures Ljava/util/Map; # textures
 accessible class net/minecraft/client/renderer/rendertype/RenderSetup$TextureBinding
+accessible field net/minecraft/world/entity/projectile/FireworkRocketEntity attachedToEntity Lnet/minecraft/world/entity/LivingEntity; # attachedToEntity
