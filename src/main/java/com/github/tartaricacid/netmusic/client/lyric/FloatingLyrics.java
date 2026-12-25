@@ -889,6 +889,9 @@ public final class FloatingLyrics {
         }
 
         LyricFloor floor = LyricGlow.available() ? floating.floor : null;
+        if (floor != null) {
+            floor.update();
+        }
         Vector3f floorAt = floor == null ? null : floor.look(camera.position());
         float shine = 64 * scale * scale * strength;
 

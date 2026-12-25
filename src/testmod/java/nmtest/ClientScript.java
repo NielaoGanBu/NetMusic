@@ -209,6 +209,28 @@ public class ClientScript implements ClientModInitializer {
                     log("BENCH ms" + b);
                 } catch (ReflectiveOperationException e) { log("BENCH failed " + e); }
             }
+            case "floorbench" -> { // 字数：在人脚下建一片地面光，量建一次、每刻检查、每帧画要多久
+                try {
+                    int n = Integer.parseInt(a[1]); var eye = mc.player.position(); var lights = new java.util.ArrayList<net.minecraft.world.phys.Vec3>();
+                    for (int i = 0; i < n; i++) lights.add(eye.add((i - n / 2.0) * 0.5, 1.5, 0));
+                    var type = Class.forName("com.github.tartaricacid.netmusic.client.lyric.LyricFloor"); var make = type.getDeclaredConstructors()[0]; make.setAccessible(true);
+                    var pool = type.getDeclaredMethod("pool", com.mojang.blaze3d.vertex.VertexConsumer.class, org.joml.Vector3f.class, float[].class, int.class); pool.setAccessible(true);
+                    float[] on = new float[n]; java.util.Arrays.fill(on, 1.5f); int points = 0;
+                    var bytes = new com.mojang.blaze3d.vertex.ByteBufferBuilder(1 << 22);
+                    java.lang.reflect.Method rest = null; var w = new java.util.ArrayList<Double>(); java.lang.reflect.Method look = null; try { look = type.getDeclaredMethod("look"); look.setAccessible(true); rest = type.getDeclaredMethod("weigh", long.class); rest.setAccessible(true); } catch (NoSuchMethodException e) { }
+                    var b = new java.util.ArrayList<Double>(); var c = new java.util.ArrayList<Double>(); var d = new java.util.ArrayList<Double>();
+                    for (int i = 0; i < 40; i++) {
+                        long t = System.nanoTime(); Object floor = make.newInstance(mc.level, eye.add(0, 1, 0), new net.minecraft.world.phys.Vec3(0, 0, -1), n * 0.25f, lights, 0.5f); b.add((System.nanoTime() - t) / 1e6);
+                        t = System.nanoTime(); if (rest != null) rest.invoke(floor, Long.MAX_VALUE); w.add((System.nanoTime() - t) / 1e6);
+                        if (look != null) { t = System.nanoTime(); look.invoke(floor); c.add((System.nanoTime() - t) / 1e6); }
+                        var out = new com.mojang.blaze3d.vertex.BufferBuilder(bytes, com.mojang.renderpearl.api.pipeline.PrimitiveTopology.QUADS, com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_COLOR);
+                        t = System.nanoTime(); pool.invoke(floor, out, new org.joml.Vector3f(0, -2.6f, 4), on, 0xFFCCAA); d.add((System.nanoTime() - t) / 1e6);
+                        try (var mesh = out.build()) { points = mesh == null ? 0 : mesh.drawState().vertexCount(); }
+                    }
+                    double first = b.getFirst(); for (var l : java.util.List.of(b, c, d, w)) java.util.Collections.sort(l);
+                    log(String.format("FLOOR %d glyphs build first %.2f median %.2f max %.2f | spread %.2f | look %.3f | pool %.2f ms, %d points", n, first, b.get(20), b.get(39), w.get(20), c.isEmpty() ? 0 : c.get(20), d.get(20), points)); bytes.close();
+                } catch (ReflectiveOperationException e) { log("FLOOR failed " + e); }
+            }
             case "look" -> { String[] p = a[1].split(" "); mc.player.setYRot(Float.parseFloat(p[0])); mc.player.setXRot(Float.parseFloat(p[1])); }
             case "song" -> { try {
                 com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.start(new com.github.tartaricacid.netmusic.network.message.MusicStartMessage(new net.minecraft.core.BlockPos(0, 230, 0), (int) (System.nanoTime() >> 20) & 0xFFFFFF,
