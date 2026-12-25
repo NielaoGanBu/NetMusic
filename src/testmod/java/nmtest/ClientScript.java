@@ -208,6 +208,12 @@ public class ClientScript implements ClientModInitializer {
                 com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.start(new com.github.tartaricacid.netmusic.network.message.MusicStartMessage(mc.player.blockPosition(), (int) (System.nanoTime() >> 20) & 0xFFFFFF,
                         "http://127.0.0.1:8399/silence.mp3", "test", 600000, 0, Files.readString(Path.of(a[1])), "", new com.github.tartaricacid.netmusic.network.message.MusicStartMessage.Range(64, 512)));
             } catch (java.io.IOException e) { log("song failed " + e); } }
+            // 说明里的截图用：demo x y z 从第几毫秒开始。歌词在 demo.json，封面在 cover.png，都是自己编的
+            case "demo" -> { String[] p = a[1].split(" "); demo(new net.minecraft.core.BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2])), Integer.parseInt(p[3])); }
+            case "playlist" -> { String[] p = a[1].split(" "); playlist(new net.minecraft.core.BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]))); }
+            case "results" -> com.github.tartaricacid.netmusic.client.gui.MusicPlayerScreen.onSearch(new com.github.tartaricacid.netmusic.network.message.PlayerSearchReplyMessage("gui.netmusic.player.pick", java.util.List.of(), SONGS.subList(1, SONGS.size())));
+            case "hud" -> { var f = net.minecraft.client.gui.Hud.class.getDeclaredField("isHidden"); f.setAccessible(true); f.setBoolean(mc.gui.hud, a[1].equals("off")); }
+            case "clear" -> { mc.gui.hud.getChat().clearMessages(true); mc.gui.toastManager().clear(); }
             // 打开声音设置页（不用真的有唱片机）
             case "soundui" -> { try {
                 Object tr = field(null, com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.class, "focus");
@@ -255,6 +261,45 @@ public class ClientScript implements ClientModInitializer {
             case "shot" -> Screenshot.grab(mc.gameDirectory, a[1] + ".png", mc.gameRenderer.mainRenderTarget(), 1, c -> {});
         }
         log("did " + line);
+    }
+
+    static com.github.tartaricacid.netmusic.item.ItemMusicCD.SongInfo song(String name, int seconds) {
+        return new com.github.tartaricacid.netmusic.item.ItemMusicCD.SongInfo("https://music.163.com/song/media/outer/url?id=1.mp3", name, seconds, "", false, false, java.util.List.of("示例歌手"));
+    }
+
+    static final java.util.List<com.github.tartaricacid.netmusic.item.ItemMusicCD.SongInfo> SONGS = java.util.List.of(
+            song("方块上的晚风", 216), song("矿洞里的回声", 187), song("日出之前回到家", 243), song("雪地里的篝火", 201), song("一路向北的船", 265), song("麦田慢慢黄了", 178), song("末影人的舞步", 194), song("下界没有雨天", 232));
+
+    static void demo(net.minecraft.core.BlockPos pos, int from) throws ReflectiveOperationException {
+        var type = com.github.tartaricacid.netmusic.client.lyric.CoverArt.class;
+        String url = "https://y.gtimg.cn/demo.jpg";
+        try {
+            @SuppressWarnings("unchecked") var covers = (java.util.Map<String, Object>) field(null, type, "COVERS");
+            if (covers.get(url) == null) {
+                int size = (Integer) field(null, type, "SIZE");
+                var image = new java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                var g = image.createGraphics();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g.drawImage(javax.imageio.ImageIO.read(new java.io.File("cover.png")), 0, 0, size, size, null);
+                g.dispose();
+                var pixels = new com.mojang.blaze3d.platform.NativeImage(size, size, false);
+                for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) pixels.setPixel(x, y, 0xFF000000 | image.getRGB(x, y));
+                var vivid = type.getDeclaredMethod("vivid", java.awt.image.BufferedImage.class); vivid.setAccessible(true);
+                var make = type.getDeclaredConstructors()[0]; make.setAccessible(true);
+                covers.put(url, make.newInstance(net.minecraft.client.renderer.texture.TextureResources.from2dImage(() -> "demo cover", pixels), vivid.invoke(null, image)));
+            }
+            com.github.tartaricacid.netmusic.client.audio.SyncedMusicPlayer.start(new com.github.tartaricacid.netmusic.network.message.MusicStartMessage(pos, (int) (System.nanoTime() >> 20) & 0xFFFFFF,
+                    "http://127.0.0.1:8399/silence.mp3", "方块上的晚风 - 示例歌手", 216000, from, Files.readString(Path.of("demo.json")), url, new com.github.tartaricacid.netmusic.network.message.MusicStartMessage.Range(64, 512)));
+            com.github.tartaricacid.netmusic.client.lyric.FloatingLyrics.refresh();
+        } catch (java.io.IOException e) { log("demo failed " + e); }
+    }
+
+    static void playlist(net.minecraft.core.BlockPos pos) {
+        var entries = new java.util.ArrayList<com.github.tartaricacid.netmusic.tileentity.Playlist.Entry>();
+        for (var one : SONGS) entries.add(new com.github.tartaricacid.netmusic.tileentity.Playlist.Entry(entries.size() + 1, one));
+        com.github.tartaricacid.netmusic.client.gui.MusicPlayerScreen.onList(new com.github.tartaricacid.netmusic.network.message.PlaylistMessage(pos, true, entries));
+        com.github.tartaricacid.netmusic.client.gui.MusicPlayerScreen.onState(new com.github.tartaricacid.netmusic.network.message.PlayerStateMessage(pos, 1, "loop", true, false, 216000, 74000));
+        com.github.tartaricacid.netmusic.client.gui.MusicPlayerScreen.onOptions(new com.github.tartaricacid.netmusic.network.message.PlayerOptionsMessage(pos, false));
     }
 
     static net.minecraft.core.BlockPos pos(String s) {
