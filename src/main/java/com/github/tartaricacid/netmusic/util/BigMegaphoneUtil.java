@@ -42,7 +42,7 @@ public final class BigMegaphoneUtil {
     }
 
     public static int clampRange(int range, int maxRange) {
-        return Mth.clamp(range, 1, Math.max(1, maxRange));
+        return Math.clamp(range, 1, Math.max(1, maxRange));
     }
 
     public static int getStartRange(int maxRange) {

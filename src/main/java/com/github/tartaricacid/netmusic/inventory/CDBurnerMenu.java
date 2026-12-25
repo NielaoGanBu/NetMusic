@@ -2,6 +2,7 @@ package com.github.tartaricacid.netmusic.inventory;
 
 import com.github.tartaricacid.netmusic.init.InitItems;
 import com.github.tartaricacid.netmusic.item.ItemMusicCD;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -14,14 +15,14 @@ import org.jetbrains.annotations.NotNull;
 
 public class CDBurnerMenu extends AbstractContainerMenu {
     public static final MenuType<@NotNull CDBurnerMenu> TYPE = new MenuType<>(CDBurnerMenu::new, FeatureFlags.VANILLA_SET);
-    private final Slot input = new Slot(new SimpleContainer(1), 0, 147, 14) {
+    private final Slot input = new Slot(new SimpleContainer(1), 0, 147, 14, Slot.Section.INPUT) {
         @Override
         public boolean mayPlace(ItemStack stack) {
             return stack.getItem() == InitItems.MUSIC_CD;
         }
     };
 
-    private final Slot output = new Slot(new SimpleContainer(1), 0, 147, 67) {
+    private final Slot output = new Slot(new SimpleContainer(1), 0, 147, 67, Slot.Section.RESULT) {
         @Override
         public boolean mayPlace(ItemStack stack) {
             // 输出栏只能取出不能放入
@@ -42,15 +43,7 @@ public class CDBurnerMenu extends AbstractContainerMenu {
         this.addSlot(input);
         this.addSlot(output);
 
-        for (int i = 0; i < 9; ++i) {
-            this.addSlot(new Slot(inventory, i, 8 + i * 18, 152));
-        }
-
-        for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 9; ++j) {
-                this.addSlot(new Slot(inventory, j + i * 9 + 9, 8 + j * 18, 94 + i * 18));
-            }
-        }
+        this.addStandardInventorySlots(inventory, 8, 94);
     }
 
     @Override
@@ -93,7 +86,7 @@ public class CDBurnerMenu extends AbstractContainerMenu {
     private static void giveItemToPlayer(Player player, ItemStack stack, int preferredSlot) {
         if (!stack.isEmpty()) {
             if (!player.getInventory().add(stack)) {
-                player.drop(stack, false);
+                player.drop(stack, false, Prediction.SERVER_ONLY);
             }
         }
     }
@@ -109,6 +102,10 @@ public class CDBurnerMenu extends AbstractContainerMenu {
             }
             this.output.setByPlayer(itemStack);
         }
+    }
+
+    public boolean hasOutput() {
+        return output.hasItem();
     }
 
     public Slot getInput() {

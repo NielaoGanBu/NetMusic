@@ -3,7 +3,7 @@
   "id": "netmusic",
   "version": "${version}",
   "name": "Net Music Mod",
-  "description": "A music player mod",
+  "description": "A music player mod. Unofficial port of Net Music for Minecraft 26.4",
   "authors": [
     "IMG",
     "TartaricAcid",
@@ -12,11 +12,18 @@
     "帕金伊",
     "SQwatermark"
   ],
+  "contributors": [
+    "NielaoGanBu"
+  ],
   "contact": {
-    "homepage": "https://www.curseforge.com/minecraft/mc-mods/net-music",
-    "sources": "https://github.com/TartaricAcid/NetMusic"
+    "homepage": "https://github.com/NielaoGanBu/NetMusic",
+    "issues": "https://github.com/NielaoGanBu/NetMusic/issues",
+    "sources": "https://github.com/NielaoGanBu/NetMusic"
   },
-  "license": "MIT",
+  "license": [
+    "BSD-3-Clause",
+    "CC-BY-NC-SA-4.0"
+  ],
   "icon": "assets/netmusic/icon.png",
   "environment": "*",
   "entrypoints": {
@@ -34,11 +41,10 @@
     ]
   },
   "depends": {
-    "fabricloader": ">=0.19.2",
-    "minecraft": "~26.1.2",
+    "fabricloader": ">=0.20.0",
+    "minecraft": ">=26.4 <26.5",
     "java": ">=25",
-    "fabric-api": "*",
-    "forgeconfigapiport": "*"
+    "fabric-api": "*"
   },
   "accessWidener" : "netmusic.accesswidener"
 }

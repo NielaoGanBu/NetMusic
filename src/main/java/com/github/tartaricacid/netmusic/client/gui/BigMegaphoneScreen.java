@@ -95,13 +95,13 @@ public class BigMegaphoneScreen extends Screen {
 
     private void initRangeSlider(int range) {
         int maxRange = Math.max(1, GeneralConfig.BIG_MEGAPHONE_MAX_RANGE.get());
-        double value = maxRange == 1 ? 0 : (double) (Mth.clamp(range, 1, maxRange) - 1) / (maxRange - 1);
+        double value = maxRange == 1 ? 0 : (double) (Math.clamp(range, 1, maxRange) - 1) / (maxRange - 1);
         this.rangeSlider = new RangeSlider(this.leftPos, this.topPos + 60, WIDTH, 20, value, maxRange);
         this.addRenderableWidget(this.rangeSlider);
     }
 
     private void openPresetPicker() {
-        this.minecraft.setScreen(new BigMegaphonePresetPickerScreen(this));
+        this.minecraft.gui.setScreen(new BigMegaphonePresetPickerScreen(this));
     }
 
     @Override
@@ -143,10 +143,10 @@ public class BigMegaphoneScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         graphics.centeredText(this.font, this.tips, this.width / 2, this.topPos + 92, 0xFFCF0000);
 
-        super.extractRenderState(graphics, mouseX, mouseY, a);
+        super.extractRenderState(graphics);
 
         if (StringUtils.isBlank(this.urlTextField.getValue()) && !this.urlTextField.isFocused()) {
             MutableComponent placeHolder = Component.translatable("gui.netmusic.big_megaphone.url.tips").withStyle(ChatFormatting.ITALIC);
@@ -236,14 +236,14 @@ public class BigMegaphoneScreen extends Screen {
             if (this.maxRange <= 1) {
                 return 1;
             }
-            return Mth.clamp((int) Math.round(1 + this.value * (this.maxRange - 1)), 1, this.maxRange);
+            return Math.clamp((int) Math.round(1 + this.value * (this.maxRange - 1)), 1, this.maxRange);
         }
 
         public void setRange(int range) {
             if (this.maxRange <= 1) {
                 this.value = 0;
             } else {
-                this.value = (double) (Mth.clamp(range, 1, this.maxRange) - 1) / (double) (this.maxRange - 1);
+                this.value = (double) (Math.clamp(range, 1, this.maxRange) - 1) / (double) (this.maxRange - 1);
             }
             this.updateMessage();
         }

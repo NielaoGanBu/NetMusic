@@ -24,6 +24,7 @@ public class MenuIntegration {
         root.setSavingRunnable(() -> {
             GeneralConfig.save();
             ConfigEvent.reloadColors();
+            ConfigEvent.reloadColors();
         });
         return root;
     }

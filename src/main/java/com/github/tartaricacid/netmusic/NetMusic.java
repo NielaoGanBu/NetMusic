@@ -4,14 +4,15 @@ import com.github.tartaricacid.netmusic.api.NetEaseMusic;
 import com.github.tartaricacid.netmusic.api.WebApi;
 import com.github.tartaricacid.netmusic.client.config.MusicListManage;
 import com.github.tartaricacid.netmusic.config.GeneralConfig;
+import com.github.tartaricacid.netmusic.init.InitTickets;
 import com.github.tartaricacid.netmusic.init.*;
 import com.github.tartaricacid.netmusic.network.NetworkHandler;
-import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
+import com.github.tartaricacid.netmusic.server.MusicService;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackType;
-import net.neoforged.fml.config.ModConfig;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -23,6 +24,7 @@ public class NetMusic implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        GeneralConfig.init();
         NET_EASE_WEB_API = new NetEaseMusic().getApi();
 
         // 加载 resource 中的歌曲列表
@@ -33,11 +35,12 @@ public class NetMusic implements ModInitializer {
         InitItems.init();
         InitDataComponent.init();
         InitSounds.init();
+        InitTickets.init();
         InitContainer.init();
         InitEvents.init();
         CommandRegistry.registryCommand();
         NetworkHandler.init();
         ServerReceiverRegistry.register();
-        ConfigRegistry.INSTANCE.register(MOD_ID, ModConfig.Type.COMMON, GeneralConfig.init());
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> MusicService.start());
     }
 }

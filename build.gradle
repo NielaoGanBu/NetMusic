@@ -1,5 +1,5 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version '1.16-SNAPSHOT'
+    id 'net.fabricmc.fabric-loom' version '1.20.2'
     id 'com.gradleup.shadow' version '9.4.1'
 }
 
@@ -118,16 +118,17 @@ dependencies {
 
     // mp3 解码库
     shadowLib("com.googlecode.soundlibs:mp3spi:1.9.5.4")
+    // 生成网易云登录二维码
+    shadowLib("com.google.zxing:core:3.5.3")
     // flac 解码库
-    shadowLib("libs:jflac-codec-1.5.3:SNAPSHOT")
+    shadowLib(files("libs/jflac-codec-1.5.3-SNAPSHOT.jar"))
     // AAC 解码库
-    shadowLib("libs:javasound-aac:0.9.6")
+    shadowLib(files("libs/javasound-aac-0.9.6.jar"))
 
     // JEI
-    runtimeOnly("maven.modrinth:jei:${jei_version}")
 
     // ModMenu
-    implementation("com.terraformersmc:modmenu:${project.modmenu_version}")
+    implementation("maven.modrinth:modmenu:${project.modmenu_version}")
 
     // Cloth Config API
     implementation("maven.modrinth:cloth-config:${project.cloth_config_version}")
@@ -138,10 +139,6 @@ dependencies {
     // implementation("maven.modrinth:libipn:${project.libipn_version}")
     // implementation("maven.modrinth:inventory-profiles-next:${project.inventory_profiles_next_version}")
 
-    // Forge Config API Port
-    implementation("maven.modrinth:forge-config-api-port:${project.forge_config_api_port_version}")
-    implementation("com.electronwill.night-config:core:3.8.0")
-    implementation("com.electronwill.night-config:toml:3.8.0")
 
     // 车万女仆: 织姬
     // implementation("maven.modrinth:touhoulittlemaid-orihime:${project.touhoulittlemaid_orihime_version}")
@@ -181,6 +178,16 @@ processResources {
     filesMatching("fabric.mod.json") {
         expand "version": project.version
     }
+
+    // 许可证要跟着成品 jar 走
+    from("LICENSE") {
+        into "licenses"
+        rename { "netmusic" }
+    }
+    from("LICENSE-ASSETS") {
+        into "licenses"
+        rename { "netmusic-assets" }
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -201,5 +208,46 @@ java {
 jar {
     from("LICENSE") {
         rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+// 只在本机测试用，不进正式的 jar
+sourceSets {
+    testmod {
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += sourceSets.main.runtimeClasspath + sourceSets.main.output
+    }
+}
+loom {
+    mods {
+        nmtest { sourceSet sourceSets.testmod }
+    }
+    runs {
+        testServer {
+            server()
+            source sourceSets.testmod
+            runDir "run/server"
+            vmArg "-Xmx1500M"
+            programArg "nogui"
+        }
+        ["A", "B"].each { who ->
+            "testClient$who" {
+                client()
+                source sourceSets.testmod
+                runDir "run/client$who"
+                vmArg "-Xmx1800M"
+                programArgs "--username", "Tester$who", "--quickPlayMultiplayer", "127.0.0.1:25599", "--width", "854", "--height", "480"
+            }
+        }
+    }
+}
+
+tasks.register('dumpRuns') {
+    dependsOn 'classes', 'testmodClasses', 'configureLaunch'
+    doLast {
+        ['runTestServer', 'runTestClientA', 'runTestClientB'].each { n ->
+            def t = tasks.getByName(n)
+            file("build/${n}.args").text = (t.allJvmArgs.findAll { !it.startsWith('-Xmx') } + ['-cp', t.classpath.asPath, t.mainClass.get()] + t.args)
+                    .collect { '"' + it.toString().replace('\\', '\\\\').replace('"', '\\"') + '"' }.join('\n')
+        }
     }
 }

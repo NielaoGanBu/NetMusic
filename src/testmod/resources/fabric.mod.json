@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"nmtest","version":"1","environment":"*","entrypoints":{"main":["nmtest.ApiCheck"],"client":["nmtest.ClientScript"]},"depends":{"netmusic":"*"}}

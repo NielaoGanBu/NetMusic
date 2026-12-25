@@ -7,7 +7,7 @@ import com.github.tartaricacid.netmusic.item.ItemMusicCD;
 import com.github.tartaricacid.netmusic.network.NetworkHandler;
 import com.github.tartaricacid.netmusic.network.message.GetMusicListMessage;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.LongArgumentType;
+import net.minecraft.commands.arguments.LongArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -32,39 +32,41 @@ public class NetMusicCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> get() {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal(ROOT_NAME)
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS));
+                .requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS));
         LiteralArgumentBuilder<CommandSourceStack> get163List = Commands.literal(GET_163_NAME);
         LiteralArgumentBuilder<CommandSourceStack> get163Song = Commands.literal(GET_163_CD_NAME);
         LiteralArgumentBuilder<CommandSourceStack> reload = Commands.literal(RELOAD_NAME);
         LiteralArgumentBuilder<CommandSourceStack> getDJSong = Commands.literal(GET_DJ_CD_NAME);
-        RequiredArgumentBuilder<CommandSourceStack, Long> songListId = Commands.argument(SONG_LIST_ID, LongArgumentType.longArg());
-        RequiredArgumentBuilder<CommandSourceStack, Long> songId = Commands.argument(SONG_ID, LongArgumentType.longArg());
-        RequiredArgumentBuilder<CommandSourceStack, Long> djId = Commands.argument(DJ_SONG_ID, LongArgumentType.longArg());
+        RequiredArgumentBuilder<CommandSourceStack, Long> songListId = Commands.argument(SONG_LIST_ID, LongArgument.longArg());
+        RequiredArgumentBuilder<CommandSourceStack, Long> songId = Commands.argument(SONG_ID, LongArgument.longArg());
+        RequiredArgumentBuilder<CommandSourceStack, Long> djId = Commands.argument(DJ_SONG_ID, LongArgument.longArg());
 
         root.then(get163List.then(songListId.executes(NetMusicCommand::getSongList)));
         root.then(get163Song.then(songId.executes(NetMusicCommand::getSong)));
         root.then(reload.executes(NetMusicCommand::reload));
         root.then(getDJSong.then(djId.executes(NetMusicCommand::getDJSong)));
+        MusicAccountCommand.remindOnJoin();
+        root.then(MusicAccountCommand.login()).then(MusicAccountCommand.logout()).then(MusicAccountCommand.status());
         return root;
     }
 
     private static int getSong(CommandContext<CommandSourceStack> context) {
         try {
-            long songId = LongArgumentType.getLong(context, SONG_ID);
+            long songId = LongArgument.getLong(context, SONG_ID);
             ItemMusicCD.SongInfo songInfo = MusicListManage.get163Song(songId);
             ItemStack musicDisc = ItemMusicCD.setSongInfo(songInfo, InitItems.MUSIC_CD.getDefaultInstance());
             ServerPlayer serverPlayer = context.getSource().getPlayerOrException();
             boolean canPlaceIn = serverPlayer.getInventory().add(musicDisc);
             if (canPlaceIn && musicDisc.isEmpty()) {
                 musicDisc.setCount(1);
-                ItemEntity dropItem = serverPlayer.drop(musicDisc, false);
+                ItemEntity dropItem = serverPlayer.drop(musicDisc, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 if (dropItem != null) {
                     dropItem.makeFakeItem();
                 }
                 serverPlayer.level().playSound(null, serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2F, ((serverPlayer.getRandom().nextFloat() - serverPlayer.getRandom().nextFloat()) * 0.7F + 1.0F) * 2.0F);
                 serverPlayer.inventoryMenu.broadcastChanges();
             } else {
-                ItemEntity dropItem = serverPlayer.drop(musicDisc, false);
+                ItemEntity dropItem = serverPlayer.drop(musicDisc, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 if (dropItem != null) {
                     dropItem.setNoPickUpDelay();
                     dropItem.setThrower(serverPlayer);
@@ -80,7 +82,7 @@ public class NetMusicCommand {
 
     private static int getSongList(CommandContext<CommandSourceStack> context) {
         try {
-            long listId = LongArgumentType.getLong(context, SONG_LIST_ID);
+            long listId = LongArgument.getLong(context, SONG_LIST_ID);
             ServerPlayer serverPlayer = context.getSource().getPlayerOrException();
             NetworkHandler.sendToClientPlayer(new GetMusicListMessage(listId), serverPlayer);
         } catch (Exception e) {
@@ -101,21 +103,21 @@ public class NetMusicCommand {
 
     private static int getDJSong(CommandContext<CommandSourceStack> context) {
         try {
-            long djId = LongArgumentType.getLong(context, DJ_SONG_ID);
+            long djId = LongArgument.getLong(context, DJ_SONG_ID);
             ItemMusicCD.SongInfo songInfo = MusicListManage.getDjSong(djId);
             ItemStack musicDisc = ItemMusicCD.setSongInfo(songInfo, InitItems.MUSIC_CD.getDefaultInstance());
             ServerPlayer serverPlayer = context.getSource().getPlayerOrException();
             boolean canPlaceIn = serverPlayer.getInventory().add(musicDisc);
             if (canPlaceIn && musicDisc.isEmpty()) {
                 musicDisc.setCount(1);
-                ItemEntity dropItem = serverPlayer.drop(musicDisc, false);
+                ItemEntity dropItem = serverPlayer.drop(musicDisc, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 if (dropItem != null) {
                     dropItem.makeFakeItem();
                 }
                 serverPlayer.level().playSound(null, serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ(), SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 0.2F, ((serverPlayer.getRandom().nextFloat() - serverPlayer.getRandom().nextFloat()) * 0.7F + 1.0F) * 2.0F);
                 serverPlayer.inventoryMenu.broadcastChanges();
             } else {
-                ItemEntity dropItem = serverPlayer.drop(musicDisc, false);
+                ItemEntity dropItem = serverPlayer.drop(musicDisc, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 if (dropItem != null) {
                     dropItem.setNoPickUpDelay();
                     dropItem.setThrower(serverPlayer);

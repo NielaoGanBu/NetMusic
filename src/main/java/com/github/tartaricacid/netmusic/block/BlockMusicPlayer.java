@@ -1,11 +1,15 @@
 package com.github.tartaricacid.netmusic.block;
 
 import com.github.tartaricacid.netmusic.init.InitBlocks;
-import com.github.tartaricacid.netmusic.api.resolver.MusicPlayResolverManager;
 import com.github.tartaricacid.netmusic.item.ItemMusicCD;
 import com.github.tartaricacid.netmusic.tileentity.TileEntityMusicPlayer;
-import com.mojang.serialization.MapCodec;
-import net.minecraft.ChatFormatting;
+import com.github.tartaricacid.netmusic.network.message.PlaylistMessage;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -19,6 +23,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -46,12 +51,11 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
     public static final BooleanProperty CYCLE_DISABLE = BooleanProperty.create("cycle_disable");
 
     protected static final VoxelShape BLOCK_AABB = Block.box(2, 0, 2, 14, 6, 14);
-    protected static final MapCodec<BlockMusicPlayer> CODEC = simpleCodec(BlockMusicPlayer::new);
 
     public BlockMusicPlayer(Identifier id) {
         super(BlockBehaviour.Properties.of()
                 .setId(ResourceKey.create(Registries.BLOCK, id))
-                .sound(SoundType.WOOD)
+                .sound(BlockSoundSets.WOOD)
                 .strength(0.5f)
                 .noOcclusion());
         this.registerDefaultState(this.stateDefinition.any()
@@ -91,8 +95,7 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
         if (!(blockEntity instanceof TileEntityMusicPlayer te)) {
             return 0;
         }
-        ItemStack stackInSlot = te.getItem(0);
-        if (stackInSlot.isEmpty()) {
+        if (!te.hasSongs()) {
             return 0;
         }
         if (te.isPlay()) {
@@ -117,20 +120,9 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
         }
         if (signal) {
             if (player.isPlay()) {
-                player.setPlay(false);
-                player.setSignal(true);
-                player.setChanged();
-                return;
-            }
-            ItemStack stackInSlot = player.getItem(0);
-            if (stackInSlot.isEmpty()) {
-                player.setSignal(true);
-                player.setChanged();
-                return;
-            }
-            ItemMusicCD.SongInfo songInfo = ItemMusicCD.getSongInfo(stackInSlot);
-            if (songInfo != null) {
-                player.setPlayToClient(songInfo);
+                player.pause();
+            } else {
+                player.playFromStart();
             }
         }
         player.setSignal(signal);
@@ -143,41 +135,30 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
             return InteractionResult.PASS;
         }
 
-        BlockEntity te = worldIn.getBlockEntity(pos);
-        if (!(te instanceof TileEntityMusicPlayer musicPlayer)) {
+        if (!(worldIn.getBlockEntity(pos) instanceof TileEntityMusicPlayer musicPlayer)) {
             return InteractionResult.PASS;
         }
-
-        ItemStack musicPlayerItem = musicPlayer.getItem(0);
-        if (!musicPlayerItem.isEmpty()) {
-            if (musicPlayer.isPlay()) {
-                musicPlayer.setPlay(false);
-                musicPlayer.setCurrentTime(0);
-            }
-            ItemStack itemStack = musicPlayer.removeItem(0, 1);
-            popResource(worldIn, pos, itemStack);
+        if (!(playerIn instanceof ServerPlayer player)) {
             return InteractionResult.SUCCESS;
         }
 
-        ItemStack heldStack = playerIn.getMainHandItem();
-        ItemMusicCD.SongInfo info = ItemMusicCD.getSongInfo(heldStack);
-        if (info == null) {
-            return InteractionResult.PASS;
+        ItemStack disc = musicPlayer.takeDisc();
+        if (!disc.isEmpty()) {
+            popResource(worldIn, pos, disc);
         }
-        if (info.vip && !MusicPlayResolverManager.canResolve(info)) {
-            if (worldIn.isClientSide()) {
-                playerIn.sendSystemMessage(Component.translatable("message.netmusic.music_player.need_vip")
-                        .withStyle(ChatFormatting.RED));
-            }
-            return InteractionResult.FAIL;
+        // 手里有写好的唱片就把歌加进歌单，唱片不收走
+        ItemMusicCD.SongInfo info = ItemMusicCD.getSongInfo(stack);
+        if (info != null) {
+            String key = musicPlayer.addSong(info, player);
+            boolean full = key.endsWith("full");
+            player.sendOverlayMessage(Component.translatableWithFallback(key, full ? "歌单满了，先删掉几首" : "已加进歌单"));
+        } else if (ServerPlayNetworking.canSend(player, PlaylistMessage.TYPE)) {
+            musicPlayer.open(player);
+        } else {
+            player.sendOverlayMessage(Component.translatableWithFallback("message.netmusic.player.outdated", "你的网络音乐机模组是旧版，到服务器网站下载新的才能打开歌单"));
         }
-
-        musicPlayer.setItem(0, heldStack.copyWithCount(1));
-        if (!playerIn.isCreative()) {
-            stack.shrink(1);
-        }
-        musicPlayer.setPlayToClient(info);
-        musicPlayer.setChanged();
+        // 旧版客户端会以为唱片放进去了，把背包重新发一遍
+        player.inventoryMenu.sendAllDataToRemote();
         return InteractionResult.SUCCESS;
     }
 
@@ -186,9 +167,15 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
         List<ItemStack> stacks = super.getDrops(state, builder);
         BlockEntity blockEntity = builder.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         if (blockEntity instanceof TileEntityMusicPlayer musicPlayer) {
-            ItemStack stack = musicPlayer.getItem(0);
-            if (!stack.isEmpty()) {
-                stacks.add(stack);
+            if (musicPlayer.hasSongs()) {
+                TagValueOutput output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, builder.getLevel().registryAccess());
+                musicPlayer.savePlaylist(output);
+                stacks.stream().filter(stack -> stack.is(asItem())).forEach(stack ->
+                        BlockItem.setBlockEntityData(stack, InitBlocks.MUSIC_PLAYER_TE, output));
+            }
+            ItemStack disc = musicPlayer.getItem(0);
+            if (!disc.isEmpty()) {
+                stacks.add(disc);
             }
         }
         return stacks;
@@ -217,8 +204,4 @@ public class BlockMusicPlayer extends HorizontalDirectionalBlock implements Enti
         return RenderShape.MODEL;
     }
 
-    @Override
-    protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
-        return CODEC;
-    }
 }

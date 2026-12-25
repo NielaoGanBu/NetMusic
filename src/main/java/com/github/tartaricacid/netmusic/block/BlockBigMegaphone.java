@@ -3,7 +3,6 @@ package com.github.tartaricacid.netmusic.block;
 import com.github.tartaricacid.netmusic.client.gui.BigMegaphoneScreenProxy;
 import com.github.tartaricacid.netmusic.init.InitBlocks;
 import com.github.tartaricacid.netmusic.tileentity.TileEntityBigMegaphone;
-import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -15,10 +14,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -30,12 +29,11 @@ import net.minecraft.world.phys.BlockHitResult;
 import org.jspecify.annotations.Nullable;
 
 public class BlockBigMegaphone extends HorizontalDirectionalBlock implements EntityBlock {
-    private static final MapCodec<BlockBigMegaphone> CODEC = simpleCodec(BlockBigMegaphone::new);
 
     public BlockBigMegaphone(Identifier id) {
         super(BlockBehaviour.Properties.of()
                 .setId(ResourceKey.create(Registries.BLOCK, id))
-                .sound(SoundType.WOOD)
+                .sound(BlockSoundSets.WOOD)
                 .strength(0.5f)
                 .noOcclusion());
         this.registerDefaultState(this.stateDefinition.any()
@@ -95,8 +93,4 @@ public class BlockBigMegaphone extends HorizontalDirectionalBlock implements Ent
         return type == entityType ? (BlockEntityTicker<A>) ticker : null;
     }
 
-    @Override
-    protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
-        return CODEC;
-    }
 }

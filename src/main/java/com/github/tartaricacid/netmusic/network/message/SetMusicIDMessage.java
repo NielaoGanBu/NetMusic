@@ -1,7 +1,6 @@
 package com.github.tartaricacid.netmusic.network.message;
 
 import com.github.tartaricacid.netmusic.NetMusic;
-import com.github.tartaricacid.netmusic.inventory.CDBurnerMenu;
 import com.github.tartaricacid.netmusic.inventory.ComputerMenu;
 import com.github.tartaricacid.netmusic.item.ItemMusicCD;
 import io.netty.buffer.ByteBuf;
@@ -28,10 +27,6 @@ public class SetMusicIDMessage implements CustomPacketPayload {
     public static void handle(SetMusicIDMessage message, ServerPlayNetworking.Context context) {
         context.server().execute(() -> {
             ServerPlayer player = context.player();
-            if (player.containerMenu instanceof CDBurnerMenu menu) {
-                menu.setSongInfo(message.song);
-                return;
-            }
             if (player.containerMenu instanceof ComputerMenu menu) {
                 menu.setSongInfo(message.song);
             }

@@ -83,21 +83,21 @@ public class BigMegaphonePresetPickerScreen extends Screen {
 
     private void selectStation(BigMegaphonePresetManager.PresetStation station) {
         this.parent.applyPresetStation(station.name(), station.url());
-        this.minecraft.setScreen(this.parent);
+        this.minecraft.gui.setScreen(this.parent);
 
     }
 
     @Override
     public void onClose() {
-        this.minecraft.setScreen(this.parent);
+        this.minecraft.gui.setScreen(this.parent);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         graphics.centeredText(this.font, this.title, this.width / 2, this.topPos + 6, 0xFFFFFFFF);
         String pageText = "%d / %d".formatted(this.page + 1, this.getMaxPage() + 1);
         graphics.centeredText(this.font, pageText, this.width / 2, this.topPos + 138, 0xFFAAAAAA);
-        super.extractRenderState(graphics, mouseX, mouseY, a);
+        super.extractRenderState(graphics);
     }
 
     @Override
